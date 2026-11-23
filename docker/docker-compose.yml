@@ -9,3 +9,11 @@ services:
         PYTHONPATH: /work          # Spark's Python workers can import extractor, wiki, spark_jobs
       ports:
         - "4040:4040"              # Spark UI
+    
+    lucene:
+      image: coady/pylucene:10.0.0
+      working_dir: /work
+      volumes:
+        - ..:/work
+      environment:
+        PYTHONPATH: /work

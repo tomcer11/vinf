@@ -13,10 +13,19 @@ over the index of indexer.py.
      only the postings of the query terms are read, term by term
   4. the trees with the highest cosine, 10 by default
 
+--index lucene searches the PyLucene index of lucene_index/ instead (fields,
+boosts, Boolean / Phrase / Fuzzy query syntax, Range filters). PyLucene does
+not run on Windows, so it runs in Docker; lucene_index is imported only then.
+
 Usage:
   python search.py deciduous tree for clay soil
   python search.py "weeping beech" --top 5
   python search.py "weeping beech" --idf smooth
+
+  docker compose -f docker/docker-compose.yml run --rm lucene python search.py --index lucene "weeping beech"
+  ... python search.py --index lucene "\\"paper bark\\"~2"
+  ... python search.py --index lucene "names:magnolai~" --no-wiki
+  ... python search.py --index lucene "shade AND soil:clay" --hardiness 5 --height-max 300
 """
 
 import argparse
@@ -82,13 +91,29 @@ def print_results(query: str, docs: list[Doc], terms: dict[str, Term], method: s
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("query", nargs="+", help="the text to search for")
+    parser.add_argument("query", nargs="*", help="the text to search for")
+    parser.add_argument("--index", choices=("own", "lucene"), default="own",
+                        help="own TF-IDF index (default) or the Lucene index")
     parser.add_argument("--top", type=int, default=DEFAULT_TOP,
                         help=f"number of trees to show (default {DEFAULT_TOP})")
-    parser.add_argument("--idf", choices=IDF_METHODS, default="classic", help="idf method (default classic)")
+    parser.add_argument("--idf", choices=IDF_METHODS, default="classic", help="idf method of the own index (default classic)")
+    lucene_only = parser.add_argument_group("only with --index lucene")
+    lucene_only.add_argument("--no-wiki", action="store_true", help="the Lucene index without Wikipedia")
+    lucene_only.add_argument("--hardiness", type=int, help="only trees hardy in this zone (Range)")
+    lucene_only.add_argument("--height-min", type=int, help="the tree is at least this tall, in cm (Range)")
+    lucene_only.add_argument("--height-max", type=int, help="the tree is at most this tall, in cm (Range)")
     args = parser.parse_args()
-
     query = " ".join(args.query)
+
+    if args.index == "lucene":
+        from lucene_index.search import print_results as print_lucene_results    # needs PyLucene (Docker)
+        print_lucene_results(query, args.top, not args.no_wiki, args.hardiness, args.height_min, args.height_max)
+        return
+
+    if args.no_wiki or args.hardiness is not None or args.height_min is not None or args.height_max is not None:
+        parser.error("--no-wiki, --hardiness, --height-min and --height-max need --index lucene")
+    if not query:
+        parser.error("the own index needs a query")
     docs, terms = load_index(only=set(tokenize(query)))
     print_results(query, docs, terms, args.idf, args.top)
 
